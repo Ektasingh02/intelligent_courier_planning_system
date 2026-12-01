@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}Courier Planner{% endblock %} · Intelligent Courier Planning System</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head><body>
+<header class="top"><div class="in">
+  <div class="brand">Intelligent Courier Planner<small>DAA Capstone · Sorting · DP · Dijkstra · TSP Approximation</small></div>
+  <nav>
+    <a href="/" class="{{ 'on' if page=='design' }}"><b>1</b>Design</a>
+    <a href="/planner" class="{{ 'on' if page=='planner' }}"><b>2-3</b>Planner</a>
+    <a href="/performance" class="{{ 'on' if page=='performance' }}"><b>4</b>Performance</a>
+    <a href="/report" class="{{ 'on' if page=='report' }}"><b>5</b>Report &amp; Demo</a>
+  </nav>
+</div></header>
+<main>{% block body %}{% endblock %}</main>
+<footer>Python · Flask · Custom algorithm implementations (no external algorithm libraries)</footer>
+</body></html>

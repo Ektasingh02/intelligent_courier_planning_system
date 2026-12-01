@@ -1,0 +1,64 @@
+{% extends "base.html" %}{% block title %}Phase 5 · Report{% endblock %}
+{% block body %}
+{% set plan=res.plan %}
+<span class="badge">Phase 5 · Final Report and Demonstration</span>
+<h1>Final Report &amp; Live Demonstration</h1>
+<p class="lead">A live run of the complete system on the medium dataset ({{ n_parcels }} parcels, {{ n_points }} delivery points, 3 vehicles × 50 kg). Everything below is computed on page load – nothing is hard-coded.</p>
+
+<div class="grid g4" style="margin-bottom:20px">
+  <div class="stat"><b>{{ plan.trips|length }}</b><span>vehicle trips</span></div>
+  <div class="stat"><b>{{ plan.total_distance }} km</b><span>total route length</span></div>
+  <div class="stat"><b>{{ plan.total_priority_delivered }} / {{ plan.total_system_priority }}</b><span>priority delivered</span></div>
+  <div class="stat"><b>{{ '%.2f'|format(res.timings.plan_ms) }} ms</b><span>full planning time</span></div>
+</div>
+
+<div class="grid g2">
+<div class="card"><h2>Route map</h2>{{ res.map_svg|safe }}</div>
+<div class="card"><h2>Result explanation</h2>
+<ol>
+<li><b>Sorting</b> – the {{ n_parcels }} parcels were ordered by earliest deadline, then highest priority, then lightest weight.</li>
+<li><b>Knapsack</b> – for each van the DP selected the set with the highest total priority that fits 50 kg. 
+{% for t in plan.trips %}Vehicle {{ t.vehicle_id }} carries {{ t.loaded_parcels|length }} parcels ({{ t.total_weight }} kg, priority {{ t.total_priority }}){{ '; ' if not loop.last else '.' }}{% endfor %}</li>
+<li><b>Dijkstra</b> – shortest road distances were computed between the depot and all stops, giving a metric distance matrix per trip.</li>
+<li><b>TSP approximation</b> – Nearest-Neighbor built each tour and 2-Opt improved it. 
+{% for d in res.trip_details %}{% if d.trip.approx_ratio_vs_exact %}Vehicle {{ d.trip.vehicle_id }}: {{ d.trip.approx_ratio_vs_exact }}× the exact optimum. {% endif %}{% endfor %}</li>
+<li><b>Outcome</b> – {{ plan.fleet_utilization_pct }}% of fleet capacity used; {% if plan.deferred_parcels %}{{ plan.deferred_parcels|length }} lower-priority parcel(s) deferred to the next shift.{% else %}all parcels scheduled.{% endif %}</li>
+</ol></div>
+</div>
+
+<div class="card"><h2>Output trace</h2>
+<pre>{% for t in plan.trips %}TRIP {{ t.vehicle_id }}  payload {{ t.total_weight }}/{{ t.capacity }} kg  priority {{ t.total_priority }}
+  parcels : {% for p in t.loaded_parcels %}P{{ p.pid }} {% endfor %}
+  stops   : {{ t.stop_sequence|join(' -> ') }}
+  road    : {{ t.full_road_path|join(' -> ') }}
+  length  : {{ t.route_distance }} km  [{{ t.algorithm_used }}]
+{% endfor %}TOTAL   : {{ plan.total_distance }} km | priority {{ plan.total_priority_delivered }}/{{ plan.total_system_priority }} | utilisation {{ plan.fleet_utilization_pct }}%</pre></div>
+
+<div class="card"><h2>Complexity summary</h2>
+<table><tr><th>Component</th><th>Technique</th><th>Time</th></tr>
+<tr><td>Sorting</td><td>Merge Sort (stable)</td><td>O(n log n)</td></tr>
+<tr><td>Box filling</td><td>0/1 Knapsack – Dynamic Programming</td><td>O(n·W)</td></tr>
+<tr><td>Shortest paths</td><td>Dijkstra + min-heap</td><td>O((V+E) log V)</td></tr>
+<tr><td>Routing</td><td>Nearest-Neighbor + 2-Opt (approximation)</td><td>O(k²)</td></tr>
+<tr><td>Verification</td><td>Held-Karp exact DP</td><td>O(k²·2ᵏ)</td></tr></table></div>
+
+<div class="grid g2">
+<div class="card"><h2>How to run</h2>
+<pre>pip install -r requirements.txt
+python app.py          # open http://127.0.0.1:5000
+python -m pytest tests # 15 unit tests
+python demo.py         # console demo of all 5 phases
+python benchmark.py    # CLI benchmarks + charts</pre></div>
+<div class="card"><h2>Project contents</h2>
+<ul>
+<li><code>app.py, webapp.py</code> – Flask website and helpers</li>
+<li><code>courier_planner.py</code> – all algorithms</li>
+<li><code>templates/, static/</code> – pages and styling</li>
+<li><code>data/</code> – sample datasets (JSON + CSV)</li>
+<li><code>assets/</code> – runtime charts</li>
+<li><code>screenshots/</code> – website screenshots</li>
+<li><code>tests/</code>, <code>PROJECT_REPORT.md</code>, <code>README.md</code></li>
+</ul>
+<p><a class="btn ghost" href="/download/small_sample.json">small</a> <a class="btn ghost" href="/download/medium_sample.json">medium</a> <a class="btn ghost" href="/download/large_sample.json">large</a> <a class="btn ghost" href="/api/plan?dataset=medium&vehicles=3">JSON API</a></p></div>
+</div>
+{% endblock %}

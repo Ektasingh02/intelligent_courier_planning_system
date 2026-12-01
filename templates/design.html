@@ -1,0 +1,63 @@
+{% extends "base.html" %}{% block title %}Phase 1 · Design{% endblock %}
+{% block body %}
+<span class="badge">Phase 1 · Courier Problem Design and Planning</span>
+<h1>Courier Problem Design</h1>
+<p class="lead">A courier depot has many parcels, each with a destination, weight, priority and deadline. A van has limited capacity. The system decides <b>which parcels to load</b> and <b>in which order to drive</b> so that the most important parcels are delivered over the shortest road distance.</p>
+
+<div class="card">
+  <h2>How the four algorithms work together</h2>
+  <div class="flow">
+    <div class="step"><b>1. Sorting</b><br>Merge Sort orders parcels by deadline, priority and weight. <span class="tag">O(n log n)</span></div><div class="arrow">→</div>
+    <div class="step"><b>2. Dynamic Programming</b><br>0/1 Knapsack picks the parcel set with maximum priority within van capacity. <span class="tag">O(n·W)</span></div><div class="arrow">→</div>
+    <div class="step"><b>3. Dijkstra</b><br>Shortest road distance between depot and every needed stop. <span class="tag">O((V+E) log V)</span></div><div class="arrow">→</div>
+    <div class="step"><b>4. TSP Approximation</b><br>Nearest-Neighbor builds the tour, 2-Opt improves it, Held-Karp checks quality on small cases.</div>
+  </div>
+  <p class="tag" style="margin-top:12px">The loop repeats for every vehicle: the parcels left over after trip 1 are sorted again and packed for trip 2, and so on. Parcels that do not fit are deferred.</p>
+</div>
+
+<div class="grid g2">
+  <div class="card">
+    <h2>Data design</h2>
+    <h3>Parcel</h3>
+    <table><tr><th>Attribute</th><th>Meaning</th></tr>
+      <tr><td>pid</td><td>Unique parcel id</td></tr><tr><td>dest</td><td>Delivery point (graph node) id</td></tr>
+      <tr><td>weight</td><td>kg – used as knapsack weight</td></tr><tr><td>priority</td><td>1–10 urgency – used as knapsack value</td></tr>
+      <tr><td>deadline</td><td>Hour (1–12) by which it must go out</td></tr><tr><td>customer</td><td>Client name</td></tr></table>
+    <h3>Delivery point (graph vertex)</h3>
+    <table><tr><th>Attribute</th><th>Meaning</th></tr>
+      <tr><td>point_id</td><td>Node id; <b>0 = Central Depot</b></td></tr><tr><td>x, y</td><td>City coordinates (0–100)</td></tr><tr><td>name, address</td><td>Label shown on the map</td></tr></table>
+    <h3>Graph format</h3>
+    <p>Undirected weighted graph stored as an <b>adjacency list</b>: <code>adj[u][v] = road distance in km</code>. Edge weight = straight-line distance × a road-curvature factor (1.05–1.30). Each node connects to its k nearest neighbours, so the graph is sparse but connected.</p>
+  </div>
+  <div class="card">
+    <h2>Sample road network (small dataset)</h2>
+    {{ map_svg|safe }}
+    <p class="tag">Black square = depot (node 0). Circles = customer delivery points. Hover over a road to see its length.</p>
+  </div>
+</div>
+
+<div class="grid g2">
+  <div class="card">
+    <h2>Adjacency list (sample)</h2>
+    <pre>{% for u in graph.adj %}{{ u }}: {% for v,w in graph.adj[u].items() %}({{ v }}, {{ w }} km) {% endfor %}
+{% endfor %}</pre>
+  </div>
+  <div class="card">
+    <h2>Sample parcels</h2>
+    <div class="scroll"><table><tr><th>ID</th><th>Dest</th><th class="num">Weight</th><th class="num">Priority</th><th class="num">Deadline</th><th>Customer</th></tr>
+    {% for p in parcels %}<tr><td>P{{ p.pid }}</td><td>Node {{ p.dest }}</td><td class="num">{{ p.weight }}</td><td class="num">{{ p.priority }}</td><td class="num">{{ p.deadline }} h</td><td>{{ p.customer }}</td></tr>{% endfor %}</table></div>
+    <p style="margin-top:14px"><a class="btn" href="/planner">Open the Planner →</a> <a class="btn ghost" href="/download/small_sample.json">Download dataset</a></p>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Why these techniques suit the problem</h2>
+  <table>
+    <tr><th>Sub-problem</th><th>Technique</th><th>Reason</th></tr>
+    <tr><td>Which parcels go first?</td><td>Merge Sort</td><td>Stable, guaranteed O(n log n); ties keep their earlier order (deadline → priority → weight).</td></tr>
+    <tr><td>Which parcels fit in the van?</td><td>0/1 Knapsack (DP)</td><td>Greedy can miss the best combination; DP gives the exact optimum. Parcels cannot be split, so 0/1 variant.</td></tr>
+    <tr><td>How far is each stop from another?</td><td>Dijkstra</td><td>All road lengths are positive, so Dijkstra is correct and fast with a min-heap.</td></tr>
+    <tr><td>In what order to visit the stops?</td><td>Nearest-Neighbor TSP (+2-Opt)</td><td>TSP is NP-hard; exact search explodes after ~12 stops, so a fast approximation is used and measured against exact Held-Karp.</td></tr>
+  </table>
+</div>
+{% endblock %}

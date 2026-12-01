@@ -1,0 +1,97 @@
+{% extends "base.html" %}{% block title %}Planner{% endblock %}
+{% block body %}
+<span class="badge">Phase 2 · Prioritization &amp; Box Filling &nbsp;|&nbsp; Phase 3 · Route Maker</span>
+<h1>Delivery Planner</h1>
+<p class="lead">Choose a dataset and fleet settings. The system sorts the parcels, fills each van with Dynamic Programming, finds shortest paths with Dijkstra and builds the delivery route with Nearest-Neighbor TSP.</p>
+
+<div class="card">
+<form class="ctl" method="post" enctype="multipart/form-data" id="pf">
+  <div><label>Dataset</label><select name="dataset" id="ds">{% for k,v in datasets.items() %}<option value="{{k}}" {{ 'selected' if form.dataset==k }}>{{v}}</option>{% endfor %}</select></div>
+  <div><label>Vehicles</label><input type="number" name="vehicles" min="1" max="8" value="{{ form.vehicles }}"></div>
+  <div><label>Capacity per vehicle (kg)</label><input type="number" name="capacity" min="5" max="500" value="{{ form.capacity }}"></div>
+  <div><label>Sorting strategy</label><select name="strategy">{% for k,v in strategies.items() %}<option value="{{k}}" {{ 'selected' if form.strategy==k }}>{{v}}</option>{% endfor %}</select></div>
+  <div class="chk"><input type="checkbox" name="use_2opt" id="o2" {{ 'checked' if form.use_2opt }}><label for="o2" style="margin:0">Refine route with 2-Opt</label></div>
+  <div class="rnd"><label>Random: delivery points</label><input type="number" name="points" min="3" max="60" value="{{ form.points }}"></div>
+  <div class="rnd"><label>Random: parcels</label><input type="number" name="n_parcels" min="1" max="300" value="{{ form.n_parcels }}"></div>
+  <div class="rnd"><label>Random seed</label><input type="number" name="seed" value="{{ form.seed }}"></div>
+  <div class="upl"><label>JSON file (points, edges, parcels)</label><input type="file" name="file" accept=".json"></div>
+  <div><button type="submit">Run planner</button></div>
+</form>
+</div>
+<script>
+const ds=document.getElementById('ds');function sync(){document.querySelectorAll('.rnd').forEach(e=>e.style.display=ds.value==='random'?'':'none');document.querySelectorAll('.upl').forEach(e=>e.style.display=ds.value==='upload'?'':'none')}ds.onchange=sync;sync();
+</script>
+
+{% if error %}<div class="err"><b>Could not run:</b> {{ error }}</div>{% endif %}
+
+{% if result %}
+{% set plan=result.plan %}
+<div class="grid g4" style="margin-bottom:20px">
+  <div class="stat"><b>{{ plan.trips|length }}</b><span>trips dispatched ({{ parcels_total }} parcels, {{ points_total }} points)</span></div>
+  <div class="stat"><b>{{ plan.total_distance }} km</b><span>total road distance</span></div>
+  <div class="stat"><b>{{ plan.total_priority_delivered }} / {{ plan.total_system_priority }}</b><span>priority delivered ({{ '%.1f'|format(plan.total_priority_delivered/plan.total_system_priority*100) }}%)</span></div>
+  <div class="stat"><b>{{ plan.fleet_utilization_pct }}%</b><span>fleet weight utilisation</span></div>
+</div>
+
+<h2>Phase 2 · Package Prioritization and Box Filling</h2>
+<div class="card">
+  <h3>Step 1 – Parcels sorted by Merge Sort <span class="tag">({{ '%.2f'|format(result.timings.sort_ms) }} ms)</span></h3>
+  <div class="scroll"><table><tr><th>Rank</th><th>Parcel</th><th>Dest</th><th class="num">Deadline</th><th class="num">Priority</th><th class="num">Weight</th><th>Customer</th></tr>
+  {% for p in result.sorted %}<tr><td>{{ loop.index }}</td><td>P{{ p.pid }}</td><td>Node {{ p.dest }}</td><td class="num">{{ p.deadline }} h</td><td class="num">{{ p.priority }}</td><td class="num">{{ p.weight }} kg</td><td>{{ p.customer }}</td></tr>{% endfor %}</table></div>
+</div>
+
+<div class="card">
+  <h3>Step 2 – Dynamic Programming table for Vehicle 1 <span class="tag">({{ '%.2f'|format(result.timings.dp_ms) }} ms)</span></h3>
+  <p class="tag"><code>DP[i][w] = max( DP[i-1][w], DP[i-1][w − weight_i] + priority_i )</code> – best total priority using the first i sorted parcels and capacity w kg. Green row = parcel selected by backtracking; green cell = optimum.</p>
+  <div class="scroll"><table class="dp"><tr><th>i / parcel</th>{% for w in result.dp_cols %}<th>w={{ w }}</th>{% endfor %}</tr>
+    <tr><td>0 (none)</td>{% for w in result.dp_cols %}<td>{{ result.knap.dp_table[0][w] }}</td>{% endfor %}</tr>
+    {% for p in result.knap_items %}{% set i=loop.index %}<tr class="{{ 'hl' if i in result.dp_picked }}"><td>{{ '✔ ' if i in result.dp_picked }}{{ i }} · P{{ p.pid }} (wt {{ p.weight }}, v {{ p.priority }})</td>
+      {% for w in result.dp_cols %}<td class="{{ 'pick' if i==result.knap_items|length and w==result.knap.capacity }}">{{ result.knap.dp_table[i][w] }}</td>{% endfor %}</tr>{% endfor %}
+  </table></div>
+  <p><b>Result:</b> Vehicle 1 carries {{ result.knap.selected_parcels|length }} parcels – {{ result.knap.total_weight }}/{{ result.knap.capacity }} kg, total priority <b>{{ result.knap.total_value }}</b>:
+    {% for p in result.knap.selected_parcels %}P{{ p.pid }}{{ ', ' if not loop.last }}{% endfor %}</p>
+</div>
+
+<div class="card">
+  <h3>Step 3 – Packing plan for every vehicle</h3>
+  <div class="scroll"><table><tr><th>Vehicle</th><th>Parcels loaded</th><th class="num">Weight</th><th class="num">Priority</th><th>Pack order (rear → door, LIFO)</th></tr>
+  {% for t in plan.trips %}<tr><td>V{{ t.vehicle_id }}</td><td style="white-space:normal">{% for p in t.loaded_parcels %}P{{ p.pid }}{{ ', ' if not loop.last }}{% endfor %}</td><td class="num">{{ t.total_weight }}/{{ t.capacity }} kg</td><td class="num">{{ t.total_priority }}</td>
+  <td style="white-space:normal">{% for p in t.packing_order_lifo %}P{{ p.pid }}→N{{ p.dest }}{{ ', ' if not loop.last }}{% endfor %}</td></tr>{% endfor %}</table></div>
+  {% if plan.deferred_parcels %}<p><span class="badge warn">Deferred</span> {{ plan.deferred_parcels|length }} parcel(s) did not fit in this shift: {% for p in plan.deferred_parcels %}P{{ p.pid }}{{ ', ' if not loop.last }}{% endfor %}</p>
+  {% else %}<p><span class="badge ok">All parcels scheduled</span></p>{% endif %}
+</div>
+
+<h2>Phase 3 · Route Maker and Graph Processing</h2>
+<div class="grid g2">
+  <div class="card">
+    <h3>Delivery route map</h3>
+    {{ result.map_svg|safe }}
+    <div class="legend" style="margin-top:8px">{% for t in plan.trips %}<span><i style="background:{{ ['#2563eb','#dc2626','#16a34a','#d97706','#7c3aed','#0891b2'][loop.index0 % 6] }}"></i>Vehicle {{ t.vehicle_id }}</span>{% endfor %}</div>
+  </div>
+  <div class="card">
+    <h3>Dijkstra from depot (node 0)</h3>
+    <div class="scroll" style="max-height:520px"><table><tr><th>Node</th><th class="num">Distance</th><th>Shortest road path</th></tr>
+    {% for r in result.depot_table %}<tr><td>{{ r.node }}</td><td class="num">{{ r.dist }} km</td><td>{{ r.path|join(' → ') }}</td></tr>{% endfor %}</table></div>
+  </div>
+</div>
+
+{% for d in result.trip_details %}{% set t=d.trip %}
+<div class="card">
+  <h3>Vehicle {{ t.vehicle_id }} – final route <span class="badge">{{ t.algorithm_used }}</span>
+    {% if t.approx_ratio_vs_exact %}<span class="badge ok">{{ t.approx_ratio_vs_exact }}× optimal (Held-Karp)</span>{% endif %}</h3>
+  <p><b>Stop sequence:</b> {{ t.stop_sequence|join(' → ') }}<br>
+     <b>Full road path:</b> {{ t.full_road_path|join(' → ') }}<br>
+     <b>Route length:</b> {{ t.route_distance }} km {% if d.nn_dist != t.route_distance %}<span class="tag">(plain Nearest-Neighbor gave {{ d.nn_dist }} km; 2-Opt saved {{ '%.2f'|format(d.nn_dist - t.route_distance) }} km)</span>{% endif %}</p>
+  <div class="grid g2">
+    <div><div class="scroll"><table><tr><th>Leg</th><th class="num">Km</th><th>Road path</th></tr>
+      {% for l in d.legs %}<tr><td>{{ l.from }} → {{ l.to }}</td><td class="num">{{ l.dist }}</td><td>{{ l.path|join('-') }}</td></tr>{% endfor %}
+      <tr><th>Total</th><th class="num">{{ t.route_distance }}</th><th></th></tr></table></div></div>
+    <div><div class="scroll"><table class="dp"><tr><th>Dijkstra km</th>{% for n in d.nodes %}<th>{{ n }}</th>{% endfor %}</tr>
+      {% for row in d.matrix %}<tr><td>{{ d.nodes[loop.index0] }}</td>{% for v in row %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</table></div>
+      <p class="tag">Shortest-path distance matrix between this trip's stops – the input to the TSP step.</p></div>
+  </div>
+</div>
+{% endfor %}
+<p class="tag">Pipeline total: {{ '%.2f'|format(result.timings.plan_ms) }} ms</p>
+{% endif %}
+{% endblock %}

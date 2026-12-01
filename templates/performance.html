@@ -1,0 +1,51 @@
+{% extends "base.html" %}{% block title %}Phase 4 · Performance{% endblock %}
+{% block body %}
+<span class="badge">Phase 4 · Performance Testing and Optimization</span>
+<h1>Performance Testing</h1>
+<p class="lead">Every major step is timed on small and large inputs (best of several runs, in milliseconds). Results are real measurements from this machine. Charts are also saved in <code>assets/</code>.</p>
+<form method="post" style="margin-bottom:20px"><input type="hidden" name="seed" value="7"><button>Re-run all benchmarks</button></form>
+
+<div class="card"><h2>1. End-to-end test cases</h2>
+<table><tr><th>Dataset</th><th class="num">Parcels</th><th class="num">Points</th><th class="num">Vehicles</th><th class="num">Runtime</th><th class="num">Distance</th><th class="num">Priority delivered</th><th class="num">Deferred</th></tr>
+{% for e in r.e2e %}<tr><td>{{ e.name }}</td><td class="num">{{ e.parcels }}</td><td class="num">{{ e.points }}</td><td class="num">{{ e.vehicles }}</td><td class="num">{{ '%.2f'|format(e.ms) }} ms</td><td class="num">{{ e.distance }} km</td><td class="num">{{ e.priority_pct }}%</td><td class="num">{{ e.deferred }}</td></tr>{% endfor %}</table>
+<p class="tag">Even the 100-parcel dataset plans in milliseconds, so the full pipeline scales comfortably.</p></div>
+
+<div class="grid g2">
+<div class="card"><h2>2. Sorting</h2><img class="chart" src="data:image/png;base64,{{ charts.sorting }}" alt="sorting runtime">
+<table style="margin-top:10px"><tr><th>n</th><th class="num">Merge</th><th class="num">Quick</th><th class="num">sorted()</th></tr>
+{% for n in r.sorting.sizes %}<tr><td>{{ n }}</td><td class="num">{{ '%.2f'|format(r.sorting.merge[loop.index0]) }}</td><td class="num">{{ '%.2f'|format(r.sorting.quick[loop.index0]) }}</td><td class="num">{{ '%.2f'|format(r.sorting.builtin[loop.index0]) }}</td></tr>{% endfor %}</table></div>
+<div class="card"><h2>3. Dijkstra</h2><img class="chart" src="data:image/png;base64,{{ charts.dijkstra }}" alt="dijkstra runtime">
+<table style="margin-top:10px"><tr><th>Nodes</th><th class="num">Single-source</th><th class="num">All-pairs</th></tr>
+{% for n in r.dijkstra.nodes %}<tr><td>{{ n }}</td><td class="num">{{ '%.3f'|format(r.dijkstra.sssp[loop.index0]) }} ms</td><td class="num">{{ ('%.2f ms'|format(r.dijkstra.apsp[loop.index0])) if r.dijkstra.apsp[loop.index0] is not none else '–' }}</td></tr>{% endfor %}</table></div>
+</div>
+
+<div class="card"><h2>4. Dynamic Programming (0/1 Knapsack)</h2><img class="chart" src="data:image/png;base64,{{ charts.knapsack }}" alt="knapsack runtime">
+<p class="tag">Runtime grows linearly with both n and W, matching O(n·W).</p></div>
+
+<div class="card"><h2>5. TSP: exact vs approximation</h2><img class="chart" src="data:image/png;base64,{{ charts.tsp }}" alt="tsp comparison">
+<table style="margin-top:10px"><tr><th>Stops</th><th class="num">Held-Karp (exact)</th><th class="num">Nearest-Neighbor</th><th class="num">2-Opt</th><th class="num">NN ratio</th><th class="num">NN+2-Opt ratio</th><th class="num">MST 2-approx ratio</th></tr>
+{% for n in r.tsp.stops %}{% set i=loop.index0 %}<tr><td>{{ n }}</td><td class="num">{{ '%.2f'|format(r.tsp.hk_ms[i]) }} ms</td><td class="num">{{ '%.3f'|format(r.tsp.nn_ms[i]) }} ms</td><td class="num">{{ '%.3f'|format(r.tsp.opt2_ms[i]) }} ms</td><td class="num">{{ r.tsp.nn_ratio[i] }}</td><td class="num">{{ r.tsp.opt2_ratio[i] }}</td><td class="num">{{ r.tsp.mst_ratio[i] }}</td></tr>{% endfor %}</table>
+<h3>Larger instances (no exact answer possible)</h3>
+<table><tr><th>Stops</th><th class="num">Nearest-Neighbor</th><th class="num">2-Opt</th></tr>
+{% for n in r.tsp.big %}<tr><td>{{ n }}</td><td class="num">{{ '%.3f'|format(r.tsp.big_nn_ms[loop.index0]) }} ms</td><td class="num">{{ '%.1f'|format(r.tsp.big_2opt_ms[loop.index0]) }} ms</td></tr>{% endfor %}</table>
+<p class="tag">Ratio = approximate tour ÷ optimal tour (1.0 = perfect). Held-Karp time roughly doubles with each extra stop (O(n²·2ⁿ)), while Nearest-Neighbor stays almost flat (O(n²)).</p></div>
+
+<div class="card"><h2>Comparison of major steps</h2>
+<table><tr><th>Step</th><th>Algorithm</th><th>Time</th><th>Space</th><th>Observed bottleneck</th></tr>
+<tr><td>Prioritise</td><td>Merge Sort</td><td>O(n log n)</td><td>O(n)</td><td>Negligible</td></tr>
+<tr><td>Box filling</td><td>0/1 Knapsack DP</td><td>O(n·W)</td><td>O(n·W)</td><td>Grows with capacity; repeated once per vehicle</td></tr>
+<tr><td>Shortest paths</td><td>Dijkstra (heap)</td><td>O((V+E) log V)</td><td>O(V)</td><td>All-pairs = V runs; largest graph cost</td></tr>
+<tr><td>Route</td><td>Nearest-Neighbor</td><td>O(k²)</td><td>O(k)</td><td>Negligible</td></tr>
+<tr><td>Route refinement</td><td>2-Opt</td><td>O(k²) per pass</td><td>O(k)</td><td>Slowest approximation step for k ≥ 60</td></tr>
+<tr><td>Quality check</td><td>Held-Karp</td><td>O(k²·2ᵏ)</td><td>O(k·2ᵏ)</td><td>Only usable for ≤ ~12 stops</td></tr></table></div>
+
+<div class="card"><h2>Optimization suggestions for future work</h2>
+<ul>
+<li><b>Dijkstra:</b> run it only from the depot and the stops actually loaded instead of every node (all-pairs is the main cost on large graphs).</li>
+<li><b>Knapsack:</b> keep a single 1-D array when the table itself is not displayed – memory drops from O(n·W) to O(W). Parcels with equal weight and priority can be grouped.</li>
+<li><b>Sorting:</b> Python's built-in Timsort is faster in practice; the custom Merge Sort is kept to show the algorithm.</li>
+<li><b>TSP:</b> try several start nodes or Or-opt moves; use Christofides (1.5-approx) for a guaranteed bound.</li>
+<li><b>Multi-vehicle:</b> cluster stops by region (k-means) before packing so vans do not cross the same roads.</li>
+<li><b>Real roads:</b> use A* with a distance heuristic once real map data is added.</li>
+</ul></div>
+{% endblock %}
